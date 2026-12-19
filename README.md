@@ -64,6 +64,19 @@ The examples allow trusted services through the storage firewall and keep the ac
 an enforced perimeter. Check blob delivery with shared keys disabled before relying on this
 configuration. The provider cannot assign a user-managed identity to the flow log.
 
+Microsoft's [Network Watcher FAQ](https://learn.microsoft.com/azure/network-watcher/frequently-asked-questions)
+sets three limits worth knowing before you choose the storage account and the workspace:
+
+- A storage account behind a firewall has to allow trusted Azure services. Network Watcher
+  tries the account key first and falls back to a token, which leaves 403 entries in the
+  storage logs.
+- Traffic analytics is not supported for a Log Analytics workspace in a network security
+  perimeter: it cannot ingest into it. Use a workspace outside any perimeter, or leave
+  `traffic_analytics` unset.
+- Traffic analytics creates its own data collection endpoint and rule (`NWTA-*`) in the
+  workspace's resource group, outside Terraform. Azure removes them with the flow log unless
+  they are locked.
+
 Each log defaults to enabled, version 2 and 90 days of retention. Zero days keeps the logs
 indefinitely. Traffic analytics is optional and defaults to a ten minute interval when
 configured. Choose 60 minutes for less frequent processing. Allow for [Network Watcher
