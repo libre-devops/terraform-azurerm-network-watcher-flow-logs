@@ -1,4 +1,5 @@
-<div>: the Terraform Registry's markdown renderer
+<!--
+  Keep the title and badges OUTSIDE the centered <div>: the Terraform Registry's markdown renderer
   does not parse markdown inside an HTML block, so a # heading or [![badge]] in the div renders as
   literal text on the registry. Only the logo (HTML) goes in the div.
 -->
@@ -11,28 +12,34 @@
   </a>
 </div>
 
-# Terraform Azure Network Watcher flow logs
+# Terraform Azure Network Watcher Flow Logs
 
-Record IP traffic for virtual networks, subnets and network interfaces in Azure Storage.
-Enable traffic analytics per flow log to query the processed records in Log Analytics.
+Virtual network flow logs on a regional Network Watcher: IP traffic for virtual networks, subnets and network interfaces recorded in Azure Storage, with optional traffic analytics.
 
 [![CI](https://github.com/libre-devops/terraform-azurerm-network-watcher-flow-logs/actions/workflows/ci.yml/badge.svg)](https://github.com/libre-devops/terraform-azurerm-network-watcher-flow-logs/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/libre-devops/terraform-azurerm-network-watcher-flow-logs?sort=semver&label=release)](https://github.com/libre-devops/terraform-azurerm-network-watcher-flow-logs/releases/latest)
 [![Terraform Registry](https://img.shields.io/badge/registry-libre--devops-7B42BC?logo=terraform&logoColor=white)](https://registry.terraform.io/namespaces/libre-devops)
+[![License](https://img.shields.io/github/license/libre-devops/terraform-azurerm-network-watcher-flow-logs)](./LICENSE)
 
-## Choosing a target
+---
 
-Pass the regional Network Watcher ID and a map of flow logs keyed by name. Each entry takes
-a target resource ID and a storage account ID. Logs live in the watcher's resource group.
-A network interface log takes precedence over a subnet log, which takes precedence over
-a virtual network log. Avoid overlapping targets unless you want that behaviour.
+## Overview
 
-Azure stopped accepting new NSG flow logs in June 2025. Existing NSG flow logs retire on
-30 September 2027. The module rejects NSG IDs. [Microsoft's coverage list](https://learn.microsoft.com/azure/network-watcher/vnet-flow-logs-overview)
-excludes App Service, Logic Apps and Functions. A quiet ASE subnet cannot establish that
-outbound traffic is blocked.
+Flow logs keyed by name on one regional Network Watcher. Each entry takes a target resource ID (a
+virtual network, a subnet or a network interface) and a storage account ID, and the logs live in
+the watcher's resource group. A log defaults to **enabled**, **version 2** and **90 days** of
+retention; **traffic analytics** is optional per log.
 
-## Example
+A network interface log takes precedence over a subnet log, which takes precedence over a virtual
+network log. Avoid overlapping targets unless you want that behaviour.
+
+Azure stopped accepting new NSG flow logs in June 2025, and existing NSG flow logs retire on
+30 September 2027, so the module rejects NSG IDs.
+[Microsoft's coverage list](https://learn.microsoft.com/azure/network-watcher/vnet-flow-logs-overview)
+excludes App Service, Logic Apps and Functions: an empty log for a subnet that hosts them does not
+show that its traffic is blocked.
+
+## Usage
 
 ```hcl
 module "flow_logs" {
@@ -51,9 +58,6 @@ module "flow_logs" {
   }
 }
 ```
-
-- [Minimal](examples/minimal) records one virtual network in a dedicated storage account.
-- [Complete](examples/complete) adds a subnet log and traffic analytics.
 
 ## Storage, retention and cost
 
@@ -91,8 +95,31 @@ traffic on a supported target. With traffic analytics, query `NTANetAnalytics` a
 processing interval. Disable analytics when disabling the log. After destroy, check the watcher
 resource group for remaining logs and the workspace group for Network Watcher analytics resources.
 
+## Examples
+
+- [`examples/minimal`](./examples/minimal) - one virtual network recorded in a dedicated storage
+  account.
+- [`examples/complete`](./examples/complete) - adds a subnet log and traffic analytics.
+
+## Developing
+
+Local work needs **PowerShell 7+** and **[`just`](https://github.com/casey/just)**, because the recipes
+wrap the [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers)
+PowerShell module (the same engine the `libre-devops/terraform-azure` action runs in CI). Install
+just with `brew install just`, or `uv tool add rust-just` then `uv run just <recipe>`.
+
+Run `just` to list recipes: `just update-ldo-pwsh` (install or force-update LibreDevOpsHelpers from
+PSGallery), `just validate`, `just scan` (Trivy only), `just pwsh-analyze` (PSScriptAnalyzer only),
+`just plan`, `just apply`, `just destroy`, `just e2e`, `just test`, and `just docs` (the
+plan/apply/destroy recipes mirror the action; `just e2e` applies an example then always destroys
+it, defaulting to `minimal`, so nothing is left running). Releasing is also `just`:
+`just increment-release [patch|minor|major]` bumps, tags, and publishes a GitHub release, and the
+Terraform Registry picks up the tag.
+
 ## Security scan exceptions
 
-There are no module-specific HIGH or CRITICAL waivers.
+This module is scanned with [Trivy](https://github.com/aquasecurity/trivy); HIGH and CRITICAL
+findings fail the build. Any waiver is a deliberate, reviewed decision, never a way to quiet a
+finding that should be fixed. This module has no waivers.
 
 ## Reference
