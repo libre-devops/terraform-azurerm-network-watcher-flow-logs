@@ -1,7 +1,6 @@
-<!--
-  Header for the minimal example README. Edit this file, then run `just docs`
-  (or ./Sort-LdoTerraform.ps1 -IncludeExamples) to regenerate the section between the markers.
-  The example's main.tf is embedded into the README automatically (see .terraform-docs.yml).
+<div>: the Terraform Registry's markdown renderer
+  does not parse markdown inside an HTML block, so a # heading or [![badge]] in the div renders as
+  literal text on the registry. Only the logo (HTML) goes in the div.
 -->
 <div align="center">
   <a href="https://libredevops.org">
@@ -12,33 +11,87 @@
   </a>
 </div>
 
-# Minimal example
+# Minimal flow log example
 
-The smallest valid call to this module: required inputs only. The environment comes from the
-Terraform workspace (`terraform.workspace`), not a variable. Run it with `just e2e minimal`, which
-applies the stack then always destroys it.
+This virtual network log uses the default 90 day retention period. Look for new blobs in the dedicated account after generating traffic on a supported target.
 
-[![Terraform Registry](https://img.shields.io/badge/registry-libre--devops-7B42BC?logo=terraform&logoColor=white)](https://registry.terraform.io/namespaces/libre-devops)
+The example looks up NetworkWatcher_&lt;region&gt; in NetworkWatcherRG after creating the
+network. If automatic creation is disabled, supply an existing regional watcher. The
+watcher itself stays in place when the stack is destroyed. Verify the flow logs are gone
+from its resource group afterwards. Storage and monitoring charges apply.
 
 <!-- BEGIN_TF_DOCS -->
 ## Example configuration
 
 ```hcl
 locals {
-  location = lookup(var.regions, var.loc, "uksouth")
+  location = var.regions[var.loc]
+  suffix   = "${var.short}-${var.loc}-${terraform.workspace}-fl01"
+  rg_name  = "rg-${local.suffix}"
+  account  = "st${var.short}${var.loc}${terraform.workspace}fl01"
 }
 
-# Minimal call: one resource group, required inputs only. The environment comes from the
-# Terraform workspace (terraform.workspace), not a variable.
-module "this" {
-  source = "../../"
+module "tags" {
+  source          = "libre-devops/tags/azurerm"
+  version         = "~> 4.0"
+  cost_centre     = "1888/67"
+  owner           = "platform@example.com"
+  deployed_branch = "main"
+  deployed_repo   = "terraform-azurerm-network-watcher-flow-logs"
+}
 
-  resource_groups = [
-    {
-      name     = "rg-${var.short}-${var.loc}-${terraform.workspace}-tmpl-min"
-      location = local.location
-    },
-  ]
+module "rg" {
+  source          = "libre-devops/rg/azurerm"
+  version         = "~> 5.0"
+  resource_groups = [{ name = local.rg_name, location = local.location, tags = module.tags.tags }]
+}
+
+module "network" {
+  source            = "libre-devops/network/azurerm"
+  version           = "~> 5.1"
+  resource_group_id = module.rg.ids[local.rg_name]
+  location          = local.location
+  tags              = module.tags.tags
+  vnet_name         = "vnet-${local.suffix}"
+  address_space     = ["10.48.0.0/16"]
+  subnets = {
+    workloads = { address_prefixes = ["10.48.1.0/24"] }
+  }
+}
+
+data "azurerm_network_watcher" "this" {
+  name                = "NetworkWatcher_${local.location}"
+  resource_group_name = "NetworkWatcherRG"
+  depends_on          = [module.network]
+}
+
+module "storage" {
+  source            = "libre-devops/storage-account/azurerm"
+  version           = "~> 5.2"
+  resource_group_id = module.rg.ids[local.rg_name]
+  location          = local.location
+  tags              = module.tags.tags
+
+  storage_accounts = {
+    (local.account) = {
+      public_network_access_enabled = false
+      network_rules                 = { default_action = "Deny", bypass = ["AzureServices"] }
+    }
+  }
+}
+
+module "flow_logs" {
+  source             = "../../"
+  network_watcher_id = data.azurerm_network_watcher.this.id
+  location           = local.location
+  tags               = module.tags.tags
+
+  flow_logs = {
+    "fl-vnet-${local.suffix}" = {
+      target_resource_id = module.network.vnet_id
+      storage_account_id = module.storage.ids[local.account]
+    }
+  }
 }
 ```
 
@@ -51,30 +104,38 @@ module "this" {
 
 ## Providers
 
-No providers.
+| Name | Version |
+| ---- | ------- |
+| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | >= 5.0.0, < 6.0.0 |
 
 ## Modules
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
-| <a name="module_this"></a> [this](#module\_this) | ../../ | n/a |
+| <a name="module_flow_logs"></a> [flow\_logs](#module\_flow\_logs) | ../../ | n/a |
+| <a name="module_network"></a> [network](#module\_network) | libre-devops/network/azurerm | ~> 5.1 |
+| <a name="module_rg"></a> [rg](#module\_rg) | libre-devops/rg/azurerm | ~> 5.0 |
+| <a name="module_storage"></a> [storage](#module\_storage) | libre-devops/storage-account/azurerm | ~> 5.2 |
+| <a name="module_tags"></a> [tags](#module\_tags) | libre-devops/tags/azurerm | ~> 4.0 |
 
 ## Resources
 
-No resources.
+| Name | Type |
+| ---- | ---- |
+| [azurerm_network_watcher.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/network_watcher) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_loc"></a> [loc](#input\_loc) | Outfix: short Azure region code used in resource names (for example uks). | `string` | `"uks"` | no |
+| <a name="input_loc"></a> [loc](#input\_loc) | Short Azure region code used in resource names (for example uks). | `string` | `"uks"` | no |
 | <a name="input_regions"></a> [regions](#input\_regions) | Map of short region codes to Azure region slugs. | `map(string)` | <pre>{<br/>  "eus": "eastus",<br/>  "euw": "westeurope",<br/>  "uks": "uksouth",<br/>  "ukw": "ukwest"<br/>}</pre> | no |
-| <a name="input_short"></a> [short](#input\_short) | Infix: short product code used in resource names. | `string` | `"ldo"` | no |
+| <a name="input_short"></a> [short](#input\_short) | Short product code used in resource names. | `string` | `"ldo"` | no |
 
 ## Outputs
 
 | Name | Description |
 | ---- | ----------- |
-| <a name="output_ids"></a> [ids](#output\_ids) | Map of resource group name to id. |
-| <a name="output_names"></a> [names](#output\_names) | Map of resource group name to name. |
+| <a name="output_flow_log_names"></a> [flow\_log\_names](#output\_flow\_log\_names) | Names to check on the regional Network Watcher. |
+| <a name="output_storage_account_name"></a> [storage\_account\_name](#output\_storage\_account\_name) | The account holding the flow log blobs. |
 <!-- END_TF_DOCS -->

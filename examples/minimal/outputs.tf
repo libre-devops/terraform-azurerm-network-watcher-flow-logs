@@ -1,9 +1,9 @@
-output "ids" {
-  description = "Map of resource group name to id."
-  value       = module.this.ids
+output "flow_log_names" {
+  description = "Names to check on the regional Network Watcher."
+  value       = module.flow_logs.names
 }
 
-output "names" {
-  description = "Map of resource group name to name."
-  value       = module.this.names
+output "storage_account_name" {
+  description = "The account holding the flow log blobs."
+  value       = local.account
 }
